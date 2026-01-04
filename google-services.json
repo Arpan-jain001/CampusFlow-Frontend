@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "961609293542",
+    "project_id": "campusflow-6c9b9",
+    "storage_bucket": "campusflow-6c9b9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:961609293542:android:f5342d9c73fa80dc786527",
+        "android_client_info": {
+          "package_name": "com.aj001.campusflow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBJqYr10mp6wx7DE49dSLXOE-98QKvl7Q4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

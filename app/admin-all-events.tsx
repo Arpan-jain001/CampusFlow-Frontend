@@ -1,0 +1,401 @@
+// app/admin-all-events.tsx
+import React, { useEffect, useState, useRef } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TextInput,
+  Pressable,
+  RefreshControl,
+  Alert,
+  Animated,
+} from "react-native";
+import { useRouter } from "expo-router";
+import { api } from "../src/services/api";
+
+type EventType = "exam" | "assignment" | "meetup" | "other";
+
+type Event = {
+  _id: string;
+  title: string;
+  description?: string;
+  type: EventType;
+  dateTime: string;
+  location?: string;
+  uploadedBy?: { _id: string; name: string; email: string; role: string };
+  uploadedByRole?: "user" | "admin";
+};
+
+function formatDateTime(dt: string) {
+  const d = new Date(dt);
+  return d.toLocaleString();
+}
+
+export default function AdminAllEventsScreen() {
+  const router = useRouter();
+  const [events, setEvents] = useState<Event[]>([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const introAnim = useRef(new Animated.Value(0)).current;
+
+  const loadEvents = async (q?: string) => {
+    try {
+      setLoading(true);
+      const res = await api.get("/events/admin/all", {
+        params: q ? { q } : undefined,
+      });
+      setEvents(res.data);
+      introAnim.setValue(0);
+      Animated.timing(introAnim, {
+        toValue: 1,
+        duration: 300,
+        useNativeDriver: true,
+      }).start();
+    } catch (e: any) {
+      console.log(
+        "Admin load all events error",
+        e?.response?.data || e.message
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadEvents();
+  }, []);
+
+  const onSearch = () => {
+    loadEvents(search.trim() || undefined);
+  };
+
+  const handleDelete = (ev: Event) => {
+    Alert.alert(
+      "Delete event",
+      `Are you sure you want to delete “${ev.title}”?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await api.delete(`/events/${ev._id}`);
+              setEvents((prev) => prev.filter((e) => e._id !== ev._id));
+            } catch (e: any) {
+              console.log(
+                "Admin delete event error",
+                e?.response?.data || e.message
+              );
+              Alert.alert(
+                "Error",
+                e?.response?.data?.message || "Could not delete event."
+              );
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const listTranslate = introAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [12, 0],
+  });
+
+  const now = new Date();
+
+  return (
+    <View style={styles.root}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={() => loadEvents(search.trim() || undefined)}
+          />
+        }
+        showsVerticalScrollIndicator={false}
+      >
+        <Pressable onPress={() => router.back()}>
+          <Text style={styles.backText}>‹ Back to admin</Text>
+        </Pressable>
+
+        <Text style={styles.heading}>All events 📅</Text>
+        <Text style={styles.subHeading}>
+          Search, inspect and delete any event created in CampusFlow.
+        </Text>
+
+        <View style={styles.searchRow}>
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search by title..."
+            placeholderTextColor="#9CA3AF"
+            style={styles.searchInput}
+            returnKeyType="search"
+            onSubmitEditing={onSearch}
+          />
+          <Pressable style={styles.searchButton} onPress={onSearch}>
+            <Text style={styles.searchButtonText}>Search</Text>
+          </Pressable>
+        </View>
+
+        <Animated.View
+          style={{ opacity: introAnim, transform: [{ translateY: listTranslate }] }}
+        >
+          {events.map((ev) => {
+            const isAdminEvent =
+              ev.uploadedByRole === "admin" || ev.uploadedBy?.role === "admin";
+            const isExpired = new Date(ev.dateTime) < now;
+            const uploaderName =
+              ev.uploadedBy?.name || (isAdminEvent ? "Admin" : "Student");
+            const uploaderEmail = ev.uploadedBy?.email;
+
+            return (
+              <Animated.View
+                key={ev._id}
+                style={[styles.card, isAdminEvent && styles.adminCard]}
+              >
+                <View style={styles.cardHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>{ev.title}</Text>
+                    <View style={styles.chipRow}>
+                      <View
+                        style={[
+                          styles.uploaderChip,
+                          isAdminEvent && styles.adminChipBg,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.uploaderChipText,
+                            isAdminEvent && styles.adminChipText,
+                          ]}
+                        >
+                          {isAdminEvent ? "Admin event" : "Student event"}
+                        </Text>
+                      </View>
+                      <Text style={styles.uploaderName}>{uploaderName}</Text>
+                    </View>
+                    {uploaderEmail && (
+                      <Text style={styles.uploaderEmail}>{uploaderEmail}</Text>
+                    )}
+                    <Text style={styles.cardDate}>
+                      {formatDateTime(ev.dateTime)} · {ev.type}
+                    </Text>
+                    {ev.location ? (
+                      <Text style={styles.cardLocation}>{ev.location}</Text>
+                    ) : null}
+                    {isExpired && (
+                      <View style={styles.expiredChip}>
+                        <Text style={styles.expiredChipText}>Expired</Text>
+                      </View>
+                    )}
+                  </View>
+
+                  <Pressable
+                    style={styles.deletePill}
+                    onPress={() => handleDelete(ev)}
+                  >
+                    <Text style={styles.deletePillText}>Delete</Text>
+                  </Pressable>
+                </View>
+
+                {ev.description ? (
+                  <Text style={styles.cardDescription} numberOfLines={2}>
+                    {ev.description}
+                  </Text>
+                ) : null}
+              </Animated.View>
+            );
+          })}
+
+          {events.length === 0 && !loading && (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyTitle}>No events found</Text>
+              <Text style={styles.emptyText}>
+                Events created by students and admins will appear here.
+              </Text>
+            </View>
+          )}
+        </Animated.View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: "#F3F4F6",
+  },
+  content: {
+    paddingHorizontal: 20,
+    paddingTop: 52,
+    paddingBottom: 28,
+  },
+  backText: {
+    color: "#6B7280",
+    fontSize: 13,
+    marginBottom: 8,
+  },
+  heading: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#111827",
+  },
+  subHeading: {
+    fontSize: 13,
+    color: "#6B7280",
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  searchRow: {
+    flexDirection: "row",
+    marginBottom: 16,
+    columnGap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    backgroundColor: "#FFFFFF",
+    fontSize: 14,
+    color: "#111827",
+  },
+  searchButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: "#2563EB",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  searchButtonText: {
+    color: "#F9FAFB",
+    fontWeight: "600",
+    fontSize: 13,
+  },
+  card: {
+    borderRadius: 20,
+    padding: 16,
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#000",
+    shadowOpacity: 0.03,
+    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 12,
+    elevation: 2,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+  },
+  adminCard: {
+    borderColor: "#C7D2FE",
+    backgroundColor: "#F9FAFF",
+  },
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 6,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#111827",
+  },
+  chipRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 4,
+    columnGap: 6,
+  },
+  uploaderChip: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    backgroundColor: "#E5E7EB",
+  },
+  uploaderChipText: {
+    fontSize: 10,
+    color: "#4B5563",
+    fontWeight: "500",
+  },
+  adminChipBg: {
+    backgroundColor: "#EEF2FF",
+  },
+  adminChipText: {
+    color: "#4F46E5",
+    fontWeight: "600",
+  },
+  uploaderName: {
+    fontSize: 11,
+    color: "#4B5563",
+  },
+  uploaderEmail: {
+    fontSize: 11,
+    color: "#6B7280",
+    marginTop: 2,
+  },
+  cardDate: {
+    fontSize: 12,
+    color: "#4B5563",
+    marginTop: 4,
+  },
+  cardLocation: {
+    fontSize: 12,
+    color: "#2563EB",
+    marginTop: 2,
+  },
+  expiredChip: {
+    marginTop: 4,
+    alignSelf: "flex-start",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: "#FEE2E2",
+  },
+  expiredChipText: {
+    fontSize: 10,
+    color: "#B91C1C",
+    fontWeight: "600",
+  },
+  deletePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: "#FEE2E2",
+    marginLeft: 8,
+  },
+  deletePillText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#B91C1C",
+  },
+  cardDescription: {
+    fontSize: 12,
+    color: "#4B5563",
+    marginTop: 4,
+  },
+  emptyState: {
+    marginTop: 40,
+    alignItems: "center",
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#111827",
+    marginBottom: 4,
+  },
+  emptyText: {
+    fontSize: 13,
+    color: "#6B7280",
+    textAlign: "center",
+    paddingHorizontal: 24,
+  },
+});
